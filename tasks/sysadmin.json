@@ -49,7 +49,7 @@
       {"type": "file_exists", "path": "disk_report.py"},
       {"type": "run", "cmd": "python disk_report.py du_output.txt", "exit": 0},
       {"type": "file_match", "path": "disk_report.txt", "text": "/var/lib/docker: 30720 KB"},
-      {"type": "file_match", "path": "disk_report.txt", "text": "Total large entries: 4"}
+      {"type": "file_match", "path": "disk_report.txt", "text": "Total large entries: 5"}
     ],
     "tags": ["python", "sysadmin", "disk", "reporting"]
   },

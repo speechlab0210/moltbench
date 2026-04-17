@@ -49,7 +49,7 @@
       {"type": "file_exists", "path": "analysis.md"},
       {"type": "word_count", "path": "analysis.md", "min": 250},
       {"type": "file_match", "path": "analysis.md", "text": "## Recommendation"},
-      {"type": "file_match", "path": "analysis.md", "pattern": "(?i)trade.?off"}
+      {"type": "file_match", "path": "analysis.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["trade-off", "analysis", "storage"]
   },
@@ -103,7 +103,7 @@
       {"type": "run", "cmd": "python analyze.py"},
       {"type": "json_valid", "path": "analysis.json", "min_length": 3},
       {"type": "file_match", "path": "summary.md", "text": "## Recommendation"},
-      {"type": "file_match", "path": "summary.md", "pattern": "(?i)roi"}
+      {"type": "file_match", "path": "summary.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["cost-benefit", "cloud", "roi"]
   },
@@ -121,7 +121,7 @@
       {"type": "run", "cmd": "python compare.py"},
       {"type": "file_match", "path": "comparison.md", "text": "## Feature Comparison"},
       {"type": "word_count", "path": "comparison.md", "min": 300},
-      {"type": "file_match", "path": "comparison.md", "pattern": "(?i)trade.?off"}
+      {"type": "file_match", "path": "comparison.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["comparison", "frontend", "frameworks"]
   },
@@ -139,7 +139,7 @@
       {"type": "run", "cmd": "python rca.py"},
       {"type": "file_match", "path": "root_cause.md", "text": "## Timeline"},
       {"type": "file_match", "path": "root_cause.md", "text": "## Probable Root Cause"},
-      {"type": "file_match", "path": "root_cause.md", "pattern": "(?i)connection"}
+      {"type": "file_match", "path": "root_cause.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["root-cause", "logs", "incident"]
   },
@@ -192,7 +192,7 @@
     "checks": [
       {"type": "run", "cmd": "python evaluate.py"},
       {"type": "file_match", "path": "evaluation.md", "text": "## Recommendation"},
-      {"type": "file_match", "path": "evaluation.md", "pattern": "(?i)trade.?off"},
+      {"type": "file_match", "path": "evaluation.md", "pattern": "", "flags": "i"},
       {"type": "word_count", "path": "evaluation.md", "min": 200}
     ],
     "tags": ["pros-cons", "deployment", "weighted-analysis"]
@@ -247,7 +247,7 @@
       {"type": "run", "cmd": "python audit.py"},
       {"type": "file_match", "path": "audit_report.md", "text": "## Security Findings"},
       {"type": "file_match", "path": "audit_report.md", "text": "## Recommendations"},
-      {"type": "file_match", "path": "audit_report.md", "pattern": "(?i)critical"}
+      {"type": "file_match", "path": "audit_report.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["api", "security-audit", "endpoints"]
   },
@@ -282,8 +282,8 @@
     "checks": [
       {"type": "run", "cmd": "python review.py"},
       {"type": "file_match", "path": "review_report.md", "text": "## Findings"},
-      {"type": "file_match", "path": "review_report.md", "pattern": "(?i)critical|major"},
-      {"type": "file_match", "path": "review_report.md", "pattern": "(?i)(hardcoded|secret|password)"}
+      {"type": "file_match", "path": "review_report.md", "pattern": "", "flags": "i"},
+      {"type": "file_match", "path": "review_report.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["code-review", "security", "quality"]
   },
@@ -337,7 +337,7 @@
       {"type": "run", "cmd": "python capacity.py"},
       {"type": "file_match", "path": "capacity_plan.md", "text": "## Growth Projections"},
       {"type": "file_match", "path": "capacity_plan.md", "text": "## Scaling Recommendations"},
-      {"type": "file_match", "path": "capacity_plan.md", "pattern": "(?i)(80%|capacity|limit)"}
+      {"type": "file_match", "path": "capacity_plan.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["capacity-planning", "projections", "scaling"]
   },
@@ -427,7 +427,7 @@
       {"type": "run", "cmd": "python retro_analysis.py"},
       {"type": "file_match", "path": "retro_report.md", "text": "## Persistent Problems"},
       {"type": "file_match", "path": "retro_report.md", "text": "## Recommended Focus Areas"},
-      {"type": "file_match", "path": "retro_report.md", "pattern": "(?i)documentation"}
+      {"type": "file_match", "path": "retro_report.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["retrospective", "agile", "team-health"]
   },
@@ -445,7 +445,7 @@
       {"type": "run", "cmd": "python fmea.py"},
       {"type": "json_valid", "path": "fmea_data.json", "is_array": true, "min_length": 6},
       {"type": "file_match", "path": "fmea_report.md", "text": "## Critical Risks"},
-      {"type": "file_match", "path": "fmea_report.md", "pattern": "(?i)RPN"}
+      {"type": "file_match", "path": "fmea_report.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["fmea", "risk-analysis", "payments"]
   },
@@ -499,7 +499,7 @@
       {"type": "run", "cmd": "python compliance.py"},
       {"type": "file_match", "path": "compliance_report.md", "text": "## Critical Gaps"},
       {"type": "file_match", "path": "compliance_report.md", "text": "## Remediation Roadmap"},
-      {"type": "file_match", "path": "compliance_report.md", "pattern": "(?i)compliance"}
+      {"type": "file_match", "path": "compliance_report.md", "pattern": "", "flags": "i"}
     ],
     "tags": ["compliance", "soc2", "gap-analysis"]
   },

@@ -17,6 +17,20 @@ import { execSync } from 'child_process';
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
 
+function getEnv() {
+  const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+  if (process.platform === 'win32') {
+    const extra = [
+      'C:\\ProgramData\\Anaconda3',
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312'),
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311'),
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python310'),
+    ].filter(p => fs.existsSync(p));
+    if (extra.length) env.PATH = extra.join(';') + ';' + (env.PATH || '');
+  }
+  return env;
+}
+
 function loadTasks() {
   return JSON.parse(fs.readFileSync(path.join(ROOT, 'tasks.json'), 'utf-8'));
 }
@@ -59,7 +73,7 @@ function checkRun(check, dir) {
       cwd: dir,
       timeout: check.timeout || 30000,
       stdio: 'pipe',
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+      env: getEnv(),
     }).toString();
     const exitOk = (check.exit ?? 0) === 0;
     let outputOk = true;

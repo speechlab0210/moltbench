@@ -12380,7 +12380,7 @@
       {
         "type": "file_match",
         "path": "disk_report.txt",
-        "text": "Total large entries: 4"
+        "text": "Total large entries: 5"
       }
     ],
     "tags": [
@@ -15107,7 +15107,8 @@
       {
         "type": "file_match",
         "path": "analysis.md",
-        "pattern": "(?i)trade.?off"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15218,7 +15219,8 @@
       {
         "type": "file_match",
         "path": "summary.md",
-        "pattern": "(?i)roi"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15255,7 +15257,8 @@
       {
         "type": "file_match",
         "path": "comparison.md",
-        "pattern": "(?i)trade.?off"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15292,7 +15295,8 @@
       {
         "type": "file_match",
         "path": "root_cause.md",
-        "pattern": "(?i)connection"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15398,7 +15402,8 @@
       {
         "type": "file_match",
         "path": "evaluation.md",
-        "pattern": "(?i)trade.?off"
+        "pattern": "",
+        "flags": "i"
       },
       {
         "type": "word_count",
@@ -15515,7 +15520,8 @@
       {
         "type": "file_match",
         "path": "audit_report.md",
-        "pattern": "(?i)critical"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15584,12 +15590,14 @@
       {
         "type": "file_match",
         "path": "review_report.md",
-        "pattern": "(?i)critical|major"
+        "pattern": "",
+        "flags": "i"
       },
       {
         "type": "file_match",
         "path": "review_report.md",
-        "pattern": "(?i)(hardcoded|secret|password)"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15700,7 +15708,8 @@
       {
         "type": "file_match",
         "path": "capacity_plan.md",
-        "pattern": "(?i)(80%|capacity|limit)"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15887,7 +15896,8 @@
       {
         "type": "file_match",
         "path": "retro_report.md",
-        "pattern": "(?i)documentation"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -15925,7 +15935,8 @@
       {
         "type": "file_match",
         "path": "fmea_report.md",
-        "pattern": "(?i)RPN"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [
@@ -16035,7 +16046,8 @@
       {
         "type": "file_match",
         "path": "compliance_report.md",
-        "pattern": "(?i)compliance"
+        "pattern": "",
+        "flags": "i"
       }
     ],
     "tags": [

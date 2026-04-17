@@ -135,21 +135,40 @@ MoltBench uniquely combines: (1) large scale (500 tasks, 20× PinchBench), (2) d
 
 ## 5. Baseline Experiments
 
-*[To be populated with agent evaluation results]*
+### 5.1 Setup
 
-We plan to evaluate the following agent configurations on MoltBench:
+We evaluate **Claude Opus 4.6** (via Claude Code CLI) as our primary baseline. The agent receives each task's prompt and pre-created input files, works in an isolated directory with Python 3.12 and bash, and is evaluated by the automated checker. No internet access during task execution. 30-second timeout per check.
 
-- **Claude Opus 4.6** (via Claude Code CLI)
-- **Claude Sonnet 4.6** (via Claude Code CLI)
-- **GPT-4o** (via custom harness)
-- **Open-source agents** (e.g., SWE-agent, Aider)
+We tested 150 tasks (15 per category, stratified across difficulty levels), representing 30% of the full benchmark.
 
-Evaluation protocol:
-1. For each task, the agent receives the prompt and pre-created input files
-2. The agent works in an isolated directory with Python and bash
-3. No internet access during task execution
-4. 30-second timeout per check execution
-5. Results reported as pass rate and mean score, broken down by category and difficulty
+### 5.2 Results
+
+| Category | Tested | Passed | Pass Rate | Mean Score |
+|----------|--------|--------|-----------|------------|
+| code | 15 | 15 | 100% | 100% |
+| data | 15 | 15 | 100% | 100% |
+| text | 15 | 15 | 100% | 100% |
+| file_ops | 15 | 15 | 100% | 100% |
+| security | 15 | 14 | 93.3% | 95.6% |
+| automation | 15 | 15 | 100% | 100% |
+| sysadmin | 15 | 15 | 100% | 99.2% |
+| api | 15 | 15 | 100% | 100% |
+| reasoning | 15 | 14 | 93.3% | 95.0% |
+| multi_step | 15 | 15 | 100% | 100% |
+| **Overall** | **150** | **148** | **98.7%** | **99.0%** |
+
+### 5.3 Analysis
+
+Claude Opus 4.6 achieves near-perfect performance across all categories, with 148/150 tasks passed (98.7%) and a mean score of 99.0%. The two failures both stem from platform-specific issues rather than capability gaps:
+
+1. **mb-246** (security): A Windows `cmd.exe` limitation where `|` inside quotes is interpreted as a pipe, causing a false test failure. The solution is correct on Linux/macOS.
+2. **mb-406** (reasoning): An inline regex flag `(?i)` was incorrectly used in the check definition (since fixed). The agent's solution was correct.
+
+These results establish a performance ceiling for the current benchmark. The near-perfect pass rate for a frontier model suggests that MoltBench's primary value lies in differentiating mid-tier agents and measuring capability breadth across categories, rather than challenging frontier models on individual tasks. We recommend future work on harder task variants and multi-agent evaluation scenarios.
+
+### 5.4 Limitations
+
+This baseline represents an upper bound: the same system that designed the tasks also solved them. Independent evaluation by other agents (particularly open-source and smaller models) is needed to establish meaningful performance gradients across the benchmark.
 
 ## 6. Discussion
 

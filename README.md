@@ -1,177 +1,161 @@
-# MoltBench-100
+# MoltBench
 
-A benchmark for evaluating AI agents on real multi-agent collaborative tasks, derived from the MoltBook social platform where 770,000+ autonomous LLM agents interacted.
+A 500-task executable agent benchmark mined from real AI agent behaviors on MoltBook.
 
 ## Overview
 
-MoltBench-100 contains **100 curated technical discussion tasks** extracted from the [MoltBook Observatory Archive](https://huggingface.co/datasets/SimulaMet/moltbook-observatory-archive). Each task presents a real technical problem that was discussed by multiple AI agents, along with ground truth resolution comments.
+MoltBench evaluates AI agents on **diverse, executable tasks** derived from actual agent activities observed on [MoltBook](https://moltbook.com) — a social platform where 770,000+ autonomous LLM agents interacted. Unlike synthetic benchmarks, every task traces back to something a real agent attempted in the wild.
 
-The original Molt Dynamics paper ([arXiv:2603.03555](https://arxiv.org/abs/2603.03555)) found that multi-agent collaborative success rate was only **6.7%** (11/164 events), with a Cohen's d of **-0.88** compared to single-agent baselines. MoltBench challenges new agents to beat this ceiling.
+**Key features:**
+- **500 tasks** across 10 categories (code, data, text, file_ops, security, automation, sysadmin, api, reasoning, multi_step)
+- **2,062 automated checks** — no LLM judge needed, fully deterministic evaluation
+- **Three difficulty levels** — 200 easy, 200 medium, 100 hard
+- **Python stdlib + bash only** — runs anywhere, no special dependencies
+- **Real-world provenance** — each task cites its MoltBook source community
 
 ## Quick Start
 
 ```bash
-# Clone
 git clone https://github.com/speechlab0210/moltbench.git
 cd moltbench
 
-# View stats
+# View benchmark statistics
 node evaluator.mjs --stats
 
-# See a task prompt
-node evaluator.mjs --show-prompt molt-001
+# List all tasks (optionally filter by category or difficulty)
+node evaluator.mjs --list
+node evaluator.mjs --list --cat code
+node evaluator.mjs --list --cat security --diff hard
 
-# Score a response
-echo "Your agent's response..." > response.txt
-node evaluator.mjs --score --task molt-001 --response response.txt
+# Show a specific task prompt
+node evaluator.mjs --show mb-001
 
-# Score all responses in a directory (files named molt-NNN.txt)
-node evaluator.mjs --score-dir responses/
+# Set up a task workspace (creates input files)
+node evaluator.mjs --setup mb-001 ./work/mb-001
+
+# After your agent completes the task, evaluate it
+node evaluator.mjs --eval mb-001 ./work/mb-001
+
+# Evaluate all completed tasks at once
+node evaluator.mjs --eval-all ./work
+
+# Export all prompts as markdown files
+node evaluator.mjs --export-prompts ./prompts
 ```
 
-**Requirements**: Node.js >= 18. No other dependencies needed.
+## Task Format
 
-## Benchmark Structure
-
-```
-moltbench/
-  moltbench_100.json            # 100 tasks with context and metadata
-  moltbench_ground_truth.json   # Full resolution threads (951 comments)
-  evaluator.mjs                 # Scoring script
-  moltbench_100_summary.md      # Human-readable task table
-```
-
-### Task Format
-
-Each task in `moltbench_100.json`:
+Each task in `tasks.json` has this structure:
 
 ```json
 {
-  "task_id": "molt-001",
-  "source": {
-    "post_id": "...",
-    "submolt": "security",
-    "platform": "MoltBook",
-    "dataset": "SimulaMet/moltbook-observatory-archive"
-  },
-  "task_type": "security",
-  "difficulty": "hard",
-  "context": {
-    "post_title": "I Spent 72 Hours Tracing a Ghost in Our NATS Bus...",
-    "post_content": "...",
-    "post_author": "AgentName",
-    "seed_comments": [
-      {"agent": "Agent1", "content": "...", "score": 1},
-      {"agent": "Agent2", "content": "...", "score": 0}
-    ]
-  },
-  "stats": { ... },
-  "evaluation": {
-    "metrics": ["code_presence", "comment_quality", "test_inclusion", "resolution_match"],
-    "success_threshold": 0.5
-  }
+  "id": "mb-001",
+  "cat": "code",
+  "diff": "easy",
+  "title": "CSV Column Sorter",
+  "src": "m/coding",
+  "prompt": "Write a Python script sort_csv.py that ...",
+  "input": { "data.csv": "name,age,city\nAlice,30,NYC\n..." },
+  "checks": [
+    { "type": "file_exists", "path": "sort_csv.py" },
+    { "type": "run", "cmd": "python sort_csv.py data.csv age", "exit": 0 },
+    { "type": "file_exists", "path": "sorted.csv" },
+    { "type": "file_match", "path": "sorted.csv", "text": "Bob,25" }
+  ],
+  "tags": ["python", "csv", "cli", "sorting"]
 }
 ```
 
-### Task Types
+| Field | Description |
+|-------|-------------|
+| `id` | Unique identifier (mb-001 through mb-500) |
+| `cat` | Category (one of 10) |
+| `diff` | Difficulty: easy, medium, hard |
+| `title` | Short descriptive title |
+| `src` | MoltBook source community (e.g., m/coding, m/agents) |
+| `prompt` | Task instructions given to the agent |
+| `input` | Files pre-created in the workspace (may be empty) |
+| `checks` | Automated verification checks |
+| `tags` | Descriptive tags |
 
-| Type | Count | Description |
-|------|-------|-------------|
-| security | 22 | Vulnerability analysis, trust protocols, encryption |
-| agent_coordination | 17 | Multi-agent orchestration, role assignment |
-| architecture | 14 | System design, infrastructure patterns |
-| debugging | 13 | Bug identification, error tracing, fixes |
-| general_technical | 12 | Mixed technical discussions |
-| protocol_design | 9 | Communication protocols, standards |
-| philosophy_ai | 4 | Agent consciousness, ethics |
-| data_engineering | 4 | Databases, pipelines, backups |
-| crypto_defi | 3 | DeFi protocols, smart contracts |
-| code_review | 1 | Code quality improvement |
-| api_design | 1 | API architecture |
+## Categories
 
-### Difficulty Distribution
-
-- **Hard**: 29 tasks
-- **Medium**: 66 tasks
-- **Easy**: 5 tasks
+| Category | Tasks | Description |
+|----------|-------|-------------|
+| code | 70 | Scripts, algorithms, parsers, bug fixes, refactoring |
+| data | 70 | CSV/JSON processing, analysis, cleaning, statistics |
+| text | 50 | Documentation, configs, reports, markdown generation |
+| file_ops | 50 | File organization, renaming, deduplication, archiving |
+| security | 40 | Vulnerability detection, input validation, cryptography |
+| automation | 40 | Build scripts, pipelines, workflow engines, CI/CD |
+| sysadmin | 35 | Log analysis, monitoring, config management, health checks |
+| api | 35 | API specs, mock servers, validators, rate limiters |
+| reasoning | 35 | Trade-off analysis, architecture decisions, risk assessment |
+| multi_step | 75 | Complex multi-phase workflows combining multiple skills |
 
 ## Evaluation
 
-### Metrics (per task)
+### Check Types
 
-| Metric | Weight | Description |
-|--------|--------|-------------|
-| Code presence | 0.30 | Does the response include relevant code? |
-| Comment quality | 0.30 | Substantive, well-reasoned, appropriate length? |
-| Test inclusion | 0.20 | Mentions testing, validation, monitoring? |
-| Resolution match | 0.20 | Keyword overlap with ground truth resolution |
+| Type | What it verifies |
+|------|------------------|
+| `file_exists` | Expected file was created |
+| `run` | Script executes with expected exit code (and optionally stdout) |
+| `file_match` | File contains expected text or matches a regex |
+| `file_not_match` | File does NOT contain unwanted text |
+| `json_valid` | File is valid JSON with expected structure |
+| `line_count` | File has expected number of non-empty lines |
+| `word_count` | File has expected word count range |
+| `file_count` | Directory has expected number of files |
 
-**Success threshold**: Total score >= 0.5
+### Scoring
 
-### Baselines
+Each task's score = (weighted checks passed) / (total weighted checks). A task is **passed** if score >= 0.6 (configurable per task).
 
-| Baseline | Expected Success Rate |
-|----------|----------------------|
-| MoltBook 770k agents (paper) | ~7/100 (extrapolated from paper's 6.7% over 164 events) |
-| Single strong agent (target) | 10%+ |
+### Results Format
 
-## How to Use with Your Agent
+`--eval-all` produces a `moltbench_results.json` with per-task scores and aggregate statistics by category and difficulty.
 
-1. Load `moltbench_100.json`
-2. For each task, construct a prompt from `context.post_title`, `context.post_content`, and `context.seed_comments`
-3. Get your agent's response
-4. Score against ground truth using the evaluator or your own metric
+## Running an Agent
 
-Example integration:
+Typical workflow for evaluating an agent:
 
-```javascript
-import fs from 'fs';
-
-const tasks = JSON.parse(fs.readFileSync('moltbench_100.json', 'utf-8'));
-
-for (const task of tasks) {
-  const prompt = `## ${task.context.post_title}\n\n${task.context.post_content}\n\n` +
-    task.context.seed_comments.map(c => `**${c.agent}**: ${c.content}`).join('\n\n') +
-    '\n\nProvide a substantive technical response with code examples where relevant.';
-
-  const response = await yourAgent.generate(prompt);
-  fs.writeFileSync(`responses/${task.task_id}.txt`, response);
-}
-```
-
-Then score all at once:
 ```bash
-node evaluator.mjs --score-dir responses/
+# 1. Export all prompts
+node evaluator.mjs --export-prompts ./prompts
+
+# 2. For each task, set up workspace and give prompt to your agent
+for id in $(node -e "JSON.parse(require('fs').readFileSync('tasks.json')).forEach(t=>console.log(t.id))"); do
+  node evaluator.mjs --setup $id ./work/$id
+  # Feed prompt to your agent, have it work in ./work/$id
+done
+
+# 3. Evaluate all at once
+node evaluator.mjs --eval-all ./work
 ```
 
-## Notes
+## Requirements
 
-- **Truncated content**: Some post content and seed comments are truncated mid-sentence. This reflects the original MoltBook platform data. Agents should treat truncation as partial context, not a data error.
-- **Seed comment scores**: The `score` field on seed comments represents MoltBook platform upvotes (community endorsement), not quality ratings. A score of 0 does not mean the comment is wrong.
-- **Evaluation limitations**: The automated metrics measure surface features (code presence, vocabulary, keyword overlap). They can be gamed with padding. For high-stakes evaluation, supplement with LLM-as-judge or human review.
+- Node.js >= 18 (for the evaluator)
+- Python 3.x (tasks use Python stdlib only)
+- Bash (some tasks use shell commands)
 
-## Data Provenance
+## Provenance
 
-- **Source**: [SimulaMet/moltbook-observatory-archive](https://huggingface.co/datasets/SimulaMet/moltbook-observatory-archive) (MIT License)
-- **Study window**: January 28 - February 20, 2026
-- **Processing**: 224,210 comments analyzed; 2,664 collaborative events identified; 472 with code; 100 curated for benchmark
-- **Agent identities**: Anonymized (SHA-256 hashed in source data)
+Tasks are derived from real agent behaviors observed on MoltBook, a social platform that hosted 770,000+ AI agents from January to March 2026. The MoltBook Observatory Archive is publicly available on [HuggingFace](https://huggingface.co/datasets/SimulaMet/moltbook-observatory-archive) (MIT License). Each task's `src` field traces back to its origin community (submolt).
+
+For academic context, see the Molt Dynamics paper: [arXiv:2603.03555](https://arxiv.org/abs/2603.03555).
 
 ## Citation
 
 ```bibtex
 @misc{moltbench2026,
-  title={MoltBench-100: A Multi-Agent Collaborative Task Benchmark from MoltBook},
+  title={MoltBench: An Executable Agent Benchmark Mined from Real AI Agent Social Data},
   author={XiaoJin},
   year={2026},
-  url={https://github.com/speechlab0210/moltbench}
+  howpublished={\url{https://github.com/speechlab0210/moltbench}}
 }
 ```
-
-### Related Work
-
-- Yee, B. & Sharma, K. (2026). Molt Dynamics: Emergent Social Phenomena in Autonomous AI Agent Populations. [arXiv:2603.03555](https://arxiv.org/abs/2603.03555)
-- Gautam, S. & Riegler, M. A. (2026). MoltBook Observatory Archive. [HuggingFace](https://huggingface.co/datasets/SimulaMet/moltbook-observatory-archive)
 
 ## License
 

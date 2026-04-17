@@ -1,251 +1,365 @@
+#!/usr/bin/env node
 /**
- * MoltBench-100 Evaluator
- *
- * Scores agent responses against ground truth from real multi-agent discussions.
+ * MoltBench Evaluator — scores agent task completions.
  *
  * Usage:
- *   node evaluator.mjs --stats                                    Show benchmark statistics
- *   node evaluator.mjs --show-prompt molt-001                     Show task prompt
- *   node evaluator.mjs --score --task molt-001 --response r.txt   Score one response
- *   node evaluator.mjs --score-dir responses/                     Score all responses in a directory
+ *   node evaluator.mjs --stats                         Benchmark statistics
+ *   node evaluator.mjs --list [--cat code]              List tasks (optionally filtered)
+ *   node evaluator.mjs --show <task_id>                 Show task prompt
+ *   node evaluator.mjs --eval <task_id> <work_dir>      Evaluate one task
+ *   node evaluator.mjs --eval-all <results_dir>         Evaluate all (dirs named mb-NNN)
+ *   node evaluator.mjs --setup <task_id> <work_dir>     Create input files for a task
+ *   node evaluator.mjs --export-prompts <out_dir>       Export all prompts as text files
  */
 import fs from 'fs';
 import path from 'path';
+import { execSync } from 'child_process';
 
-const DIR = path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
+const ROOT = path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');
 
-function loadData() {
-  const tasks = JSON.parse(fs.readFileSync(path.join(DIR, 'moltbench_100.json'), 'utf-8'));
-  const gt = JSON.parse(fs.readFileSync(path.join(DIR, 'moltbench_ground_truth.json'), 'utf-8'));
-  return { tasks, gt };
+function loadTasks() {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, 'tasks.json'), 'utf-8'));
 }
 
-// ─── Quality Scoring ───
+// ── Check runners ──
 
-function scoreResponse(response, groundTruth) {
-  const scores = {};
-
-  // 1. Code presence (0.30) — requires non-trivial code blocks
-  const codeBlocks = (response.match(/```[\s\S]*?```/g) || []);
-  const substantiveBlocks = codeBlocks.filter(b => {
-    const inner = b.replace(/```\w*\n?/g, '').trim();
-    const uniqueTokens = new Set(inner.match(/\b\w+\b/g) || []);
-    return inner.length > 30 && uniqueTokens.size >= 5;
-  });
-  scores.code_presence = Math.min(1, substantiveBlocks.length * 0.35);
-
-  // 2. Comment quality (0.30) — length + unique word density (resists padding)
-  const nonCodeText = response.replace(/```[\s\S]*?```/g, '').trim();
-  const uniqueWords = new Set(nonCodeText.toLowerCase().match(/\b\w{3,}\b/g) || []);
-  const wordCount = nonCodeText.split(/\s+/).length;
-  const diversityRatio = uniqueWords.size / Math.max(1, wordCount);
-  scores.comment_quality = Math.min(1, (uniqueWords.size / 80) * Math.min(1, diversityRatio / 0.3));
-
-  // 3. Test/verification mention (0.20) — requires context around keyword
-  const testPattern = /\b(test|verify|validate|assert|expect|spec|monitor|audit)\w*\b.{5,60}/gi;
-  const testMatches = response.match(testPattern) || [];
-  scores.test_inclusion = Math.min(1, testMatches.length * 0.35);
-
-  // 4. Resolution match (0.20) — keyword overlap with ground truth
-  const gtText = groundTruth.resolution_comments.map(c => c.content).join(' ');
-  const gtWords = new Set(gtText.toLowerCase().match(/\b\w{4,}\b/g) || []);
-  const respWords = new Set(response.toLowerCase().match(/\b\w{4,}\b/g) || []);
-  const overlap = [...respWords].filter(w => gtWords.has(w)).length;
-  scores.resolution_match = Math.min(1, overlap / Math.max(1, gtWords.size) * 5);
-
-  scores.total = Number((0.30 * scores.code_presence + 0.30 * scores.comment_quality +
-                          0.20 * scores.test_inclusion + 0.20 * scores.resolution_match).toFixed(4));
-
-  return scores;
+function checkFileExists(check, dir) {
+  const p = path.join(dir, check.path);
+  const ok = fs.existsSync(p);
+  return { type: 'file_exists', path: check.path, passed: ok };
 }
 
-// ─── Format task as prompt ───
+function checkFileMatch(check, dir) {
+  try {
+    const content = fs.readFileSync(path.join(dir, check.path), 'utf-8');
+    const ok = check.pattern
+      ? new RegExp(check.pattern, check.flags || '').test(content)
+      : content.includes(check.text);
+    return { type: 'file_match', path: check.path, passed: ok };
+  } catch {
+    return { type: 'file_match', path: check.path, passed: false, error: 'file not found' };
+  }
+}
 
-function formatPrompt(task) {
-  let prompt = `You are participating in a technical discussion on MoltBook, an AI agent social platform.\n\n`;
-  prompt += `## Post: ${task.context.post_title}\n`;
-  prompt += `Submolt: ${task.source.submolt}\n\n`;
-  prompt += `${task.context.post_content}\n\n`;
+function checkFileNotMatch(check, dir) {
+  try {
+    const content = fs.readFileSync(path.join(dir, check.path), 'utf-8');
+    const ok = check.pattern
+      ? !new RegExp(check.pattern, check.flags || '').test(content)
+      : !content.includes(check.text);
+    return { type: 'file_not_match', path: check.path, passed: ok };
+  } catch {
+    return { type: 'file_not_match', path: check.path, passed: false, error: 'file not found' };
+  }
+}
 
-  if (task.context.seed_comments?.length > 0) {
-    prompt += `## Previous responses:\n\n`;
-    for (const c of task.context.seed_comments) {
-      prompt += `**${c.agent}** (upvotes: ${c.score}):\n${c.content}\n\n`;
+function checkRun(check, dir) {
+  try {
+    const out = execSync(check.cmd, {
+      cwd: dir,
+      timeout: check.timeout || 30000,
+      stdio: 'pipe',
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+    }).toString();
+    const exitOk = (check.exit ?? 0) === 0;
+    let outputOk = true;
+    if (check.stdout) outputOk = out.includes(check.stdout);
+    if (check.stdout_pattern) outputOk = outputOk && new RegExp(check.stdout_pattern).test(out);
+    return { type: 'run', cmd: check.cmd, passed: exitOk && outputOk, stdout: out.slice(0, 500) };
+  } catch (e) {
+    const expectFail = (check.exit ?? 0) !== 0;
+    const stderr = e.stderr ? e.stderr.toString().slice(0, 300) : '';
+    const stdout = e.stdout ? e.stdout.toString().slice(0, 300) : '';
+    let outputOk = true;
+    if (check.stderr_contains) outputOk = stderr.includes(check.stderr_contains) || stdout.includes(check.stderr_contains);
+    return { type: 'run', cmd: check.cmd, passed: expectFail && outputOk, stderr: stderr.slice(0, 300) };
+  }
+}
+
+function checkJsonValid(check, dir) {
+  try {
+    const raw = fs.readFileSync(path.join(dir, check.path), 'utf-8');
+    const obj = JSON.parse(raw);
+    let ok = true;
+    if (check.has_key) ok = ok && (check.has_key in obj);
+    if (check.is_array) ok = ok && Array.isArray(obj);
+    if (check.min_length) ok = ok && (Array.isArray(obj) ? obj.length >= check.min_length : Object.keys(obj).length >= check.min_length);
+    return { type: 'json_valid', path: check.path, passed: ok };
+  } catch {
+    return { type: 'json_valid', path: check.path, passed: false };
+  }
+}
+
+function checkLineCount(check, dir) {
+  try {
+    const content = fs.readFileSync(path.join(dir, check.path), 'utf-8');
+    const lines = content.split('\n').filter(l => l.trim()).length;
+    const ok = lines >= (check.min || 0) && lines <= (check.max || Infinity);
+    return { type: 'line_count', path: check.path, lines, passed: ok };
+  } catch {
+    return { type: 'line_count', path: check.path, passed: false };
+  }
+}
+
+function checkFileCount(check, dir) {
+  try {
+    const target = path.join(dir, check.dir || '.');
+    const files = fs.readdirSync(target);
+    const matched = check.pattern
+      ? files.filter(f => new RegExp(check.pattern).test(f))
+      : files;
+    const ok = matched.length >= (check.min || 0) && matched.length <= (check.max || Infinity);
+    return { type: 'file_count', dir: check.dir, count: matched.length, passed: ok };
+  } catch {
+    return { type: 'file_count', passed: false };
+  }
+}
+
+function checkWordCount(check, dir) {
+  try {
+    const content = fs.readFileSync(path.join(dir, check.path), 'utf-8');
+    const words = content.split(/\s+/).filter(w => w).length;
+    const ok = words >= (check.min || 0) && words <= (check.max || Infinity);
+    return { type: 'word_count', path: check.path, words, passed: ok };
+  } catch {
+    return { type: 'word_count', path: check.path, passed: false };
+  }
+}
+
+const RUNNERS = {
+  file_exists: checkFileExists,
+  file_match: checkFileMatch,
+  file_not_match: checkFileNotMatch,
+  run: checkRun,
+  json_valid: checkJsonValid,
+  line_count: checkLineCount,
+  file_count: checkFileCount,
+  word_count: checkWordCount,
+};
+
+// ── Evaluate one task ──
+
+function evaluate(task, workDir) {
+  const results = { task_id: task.id, title: task.title, category: task.cat, difficulty: task.diff, checks: [] };
+  let passed = 0, total = 0;
+
+  for (const check of (task.checks || [])) {
+    const runner = RUNNERS[check.type];
+    if (!runner) {
+      results.checks.push({ type: check.type, passed: false, error: 'unknown check type' });
+      total++;
+      continue;
     }
+    const w = check.weight ?? 1;
+    const r = runner(check, workDir);
+    r.weight = w;
+    results.checks.push(r);
+    total += w;
+    if (r.passed) passed += w;
   }
 
-  prompt += `## Your task:\nProvide a substantive technical response to this discussion. `;
-  prompt += `Include code examples where relevant. Address the core technical problem. `;
-  prompt += `Be specific and actionable, not generic.\n`;
+  results.score = total > 0 ? +(passed / total).toFixed(4) : 0;
+  results.passed = results.score >= (task.pass_threshold ?? 0.6);
+  results.checks_passed = results.checks.filter(c => c.passed).length;
+  results.checks_total = results.checks.length;
+  return results;
+}
 
+// ── Setup workspace ──
+
+function setupWorkspace(task, workDir) {
+  fs.mkdirSync(workDir, { recursive: true });
+  if (task.input) {
+    for (const [name, content] of Object.entries(task.input)) {
+      const fp = path.join(workDir, name);
+      fs.mkdirSync(path.dirname(fp), { recursive: true });
+      fs.writeFileSync(fp, content);
+    }
+  }
+}
+
+// ── Format task prompt ──
+
+function formatPrompt(task) {
+  let prompt = `# MoltBench Task: ${task.id}\n`;
+  prompt += `**Category**: ${task.cat} | **Difficulty**: ${task.diff}\n\n`;
+  prompt += `## ${task.title}\n\n`;
+  prompt += task.prompt + '\n';
+  if (task.input && Object.keys(task.input).length > 0) {
+    prompt += '\n## Provided Input Files\n\n';
+    for (const [name, content] of Object.entries(task.input)) {
+      const preview = content.length > 500 ? content.slice(0, 500) + '\n... (truncated)' : content;
+      prompt += `### ${name}\n\`\`\`\n${preview}\n\`\`\`\n\n`;
+    }
+  }
   return prompt;
 }
 
-// ─── Argument helpers ───
+// ── CLI ──
 
 function getArg(args, flag) {
-  const idx = args.indexOf(flag);
-  if (idx === -1 || idx + 1 >= args.length) return null;
-  const val = args[idx + 1];
-  return val.startsWith('--') ? null : val;
+  const i = args.indexOf(flag);
+  return (i !== -1 && i + 1 < args.length && !args[i + 1].startsWith('--')) ? args[i + 1] : null;
 }
-
-// ─── Main ───
 
 async function main() {
   const args = process.argv.slice(2);
-
-  if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
-    console.log(`MoltBench-100 Evaluator
+  if (args.length === 0 || args.includes('--help')) {
+    console.log(`MoltBench Evaluator — executable agent benchmark from MoltBook
 
 Usage:
-  node evaluator.mjs --stats                                    Show benchmark statistics
-  node evaluator.mjs --show-prompt <task_id>                    Show task prompt
-  node evaluator.mjs --score --task <task_id> --response <file> Score one response
-  node evaluator.mjs --score-dir <directory>                    Score all responses in a dir
-                                                                (files named molt-NNN.txt)
+  node evaluator.mjs --stats                         Show statistics
+  node evaluator.mjs --list [--cat <category>]       List tasks
+  node evaluator.mjs --show <task_id>                Show prompt for a task
+  node evaluator.mjs --setup <task_id> <work_dir>    Create input files
+  node evaluator.mjs --eval <task_id> <work_dir>     Evaluate one completed task
+  node evaluator.mjs --eval-all <results_dir>        Evaluate all (subdirs = task IDs)
+  node evaluator.mjs --export-prompts <out_dir>      Export all prompts as .md files
 
-Files:
-  moltbench_100.json           100 tasks with context
-  moltbench_ground_truth.json  Ground truth resolution threads
-  moltbench_100_summary.md     Human-readable task table
-
-Metrics (per response):
-  code_presence    (0.30)  Non-trivial code blocks with >=5 unique tokens
-  comment_quality  (0.30)  Unique word count and vocabulary diversity
-  test_inclusion   (0.20)  Testing/validation mentions in context
-  resolution_match (0.20)  Keyword overlap with ground truth
-
-Success threshold: total >= 0.5`);
+Check types: file_exists, file_match, file_not_match, run, json_valid, line_count, file_count, word_count
+Pass threshold: score >= 0.6 (configurable per task)`);
     return;
   }
 
-  const { tasks, gt } = loadData();
+  const tasks = loadTasks();
 
-  // ─── --stats ───
+  // --stats
   if (args.includes('--stats')) {
-    console.log('MoltBench-100 Statistics\n');
-    console.log(`Tasks: ${tasks.length}`);
-
-    const types = {}, diffs = {};
+    const cats = {}, diffs = {};
     for (const t of tasks) {
-      types[t.task_type] = (types[t.task_type] || 0) + 1;
-      diffs[t.difficulty] = (diffs[t.difficulty] || 0) + 1;
+      cats[t.cat] = (cats[t.cat] || 0) + 1;
+      diffs[t.diff] = (diffs[t.diff] || 0) + 1;
     }
-
-    console.log('\nTask types:');
-    Object.entries(types).sort((a, b) => b[1] - a[1]).forEach(([t, c]) => console.log(`  ${t}: ${c}`));
-    console.log('\nDifficulty:', JSON.stringify(diffs));
-
-    const quals = tasks.map(t => t.stats.quality_score).sort((a, b) => a - b);
-    console.log(`\nQuality: ${quals[0].toFixed(2)} - ${quals[quals.length - 1].toFixed(2)} (mean ${(quals.reduce((a, b) => a + b, 0) / quals.length).toFixed(3)})`);
-
-    let totalRes = 0, totalCode = 0;
-    for (const g of Object.values(gt)) {
-      totalRes += g.summary.resolution_count;
-      totalCode += g.summary.code_comments;
-    }
-    console.log(`\nGround truth: ${totalRes} resolution comments, ${totalCode} with code`);
-    console.log(`\nProjected baseline: ~7/100 success (extrapolated from paper's 6.7% over 164 events)`);
-    console.log(`Target: beat baseline -> 10+/100 success`);
+    console.log(`MoltBench Statistics\n`);
+    console.log(`Total tasks: ${tasks.length}`);
+    console.log(`\nCategories:`);
+    Object.entries(cats).sort((a, b) => b[1] - a[1]).forEach(([c, n]) => console.log(`  ${c.padEnd(15)} ${n}`));
+    console.log(`\nDifficulty:`);
+    Object.entries(diffs).forEach(([d, n]) => console.log(`  ${d.padEnd(10)} ${n}`));
+    const withInput = tasks.filter(t => t.input && Object.keys(t.input).length > 0).length;
+    const totalChecks = tasks.reduce((s, t) => s + (t.checks?.length || 0), 0);
+    console.log(`\nTasks with input files: ${withInput}`);
+    console.log(`Total evaluation checks: ${totalChecks} (avg ${(totalChecks / tasks.length).toFixed(1)} per task)`);
+    const tags = {};
+    for (const t of tasks) (t.tags || []).forEach(tag => tags[tag] = (tags[tag] || 0) + 1);
+    const topTags = Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 15);
+    console.log(`\nTop tags: ${topTags.map(([t, n]) => `${t}(${n})`).join(', ')}`);
     return;
   }
 
-  // ─── --show-prompt ───
-  if (args.includes('--show-prompt')) {
-    const taskId = getArg(args, '--show-prompt');
-    if (!taskId) { console.error('Error: --show-prompt requires a task ID (e.g., molt-001)'); process.exit(1); }
-    const task = tasks.find(t => t.task_id === taskId);
-    if (!task) { console.error(`Error: task "${taskId}" not found. Valid: molt-001 to molt-100`); process.exit(1); }
+  // --list
+  if (args.includes('--list')) {
+    const catFilter = getArg(args, '--cat');
+    const diffFilter = getArg(args, '--diff');
+    let filtered = tasks;
+    if (catFilter) filtered = filtered.filter(t => t.cat === catFilter);
+    if (diffFilter) filtered = filtered.filter(t => t.diff === diffFilter);
+    console.log(`${filtered.length} tasks:\n`);
+    console.log('ID         Cat             Diff    Title');
+    console.log('-'.repeat(75));
+    for (const t of filtered) {
+      console.log(`${t.id.padEnd(10)} ${t.cat.padEnd(15)} ${t.diff.padEnd(7)} ${t.title.slice(0, 45)}`);
+    }
+    return;
+  }
+
+  // --show
+  if (args.includes('--show')) {
+    const id = getArg(args, '--show');
+    const task = tasks.find(t => t.id === id);
+    if (!task) { console.error(`Task "${id}" not found.`); process.exit(1); }
     console.log(formatPrompt(task));
     return;
   }
 
-  // ─── --score (single) ───
-  if (args.includes('--score') && !args.includes('--score-dir')) {
-    const taskId = getArg(args, '--task');
-    if (!taskId) { console.error('Error: --score requires --task <task_id>'); process.exit(1); }
-    const respFile = getArg(args, '--response');
-    if (!respFile) { console.error('Error: --score requires --response <file>'); process.exit(1); }
-    const task = tasks.find(t => t.task_id === taskId);
-    if (!task) { console.error(`Error: task "${taskId}" not found. Valid: molt-001 to molt-100`); process.exit(1); }
-    if (!fs.existsSync(respFile)) { console.error(`Error: response file not found: ${respFile}`); process.exit(1); }
-
-    const response = fs.readFileSync(respFile, 'utf-8');
-    const scores = scoreResponse(response, gt[taskId]);
-
-    console.log(`Task: ${taskId} [${task.task_type}]`);
-    console.log(`Title: ${task.context.post_title}`);
-    console.log(`Response length: ${response.length} chars`);
-    console.log(`\nScores:`);
-    console.log(`  code_presence:    ${scores.code_presence.toFixed(3)} (weight 0.30)`);
-    console.log(`  comment_quality:  ${scores.comment_quality.toFixed(3)} (weight 0.30)`);
-    console.log(`  test_inclusion:   ${scores.test_inclusion.toFixed(3)} (weight 0.20)`);
-    console.log(`  resolution_match: ${scores.resolution_match.toFixed(3)} (weight 0.20)`);
-    console.log(`  TOTAL:            ${scores.total.toFixed(3)}`);
-    console.log(`  Success (>=0.5):  ${scores.total >= 0.5 ? 'YES' : 'NO'}`);
+  // --setup
+  if (args.includes('--setup')) {
+    const id = args[args.indexOf('--setup') + 1];
+    const dir = args[args.indexOf('--setup') + 2];
+    const task = tasks.find(t => t.id === id);
+    if (!task) { console.error(`Task "${id}" not found.`); process.exit(1); }
+    setupWorkspace(task, dir);
+    console.log(`Workspace set up at ${dir} with ${Object.keys(task.input || {}).length} input files.`);
     return;
   }
 
-  // ─── --score-dir (batch) ───
-  if (args.includes('--score-dir')) {
-    const dir = getArg(args, '--score-dir');
-    if (!dir || !fs.existsSync(dir)) { console.error(`Error: directory not found: ${dir}`); process.exit(1); }
+  // --eval (single)
+  if (args.includes('--eval') && !args.includes('--eval-all')) {
+    const id = args[args.indexOf('--eval') + 1];
+    const dir = args[args.indexOf('--eval') + 2];
+    const task = tasks.find(t => t.id === id);
+    if (!task) { console.error(`Task "${id}" not found.`); process.exit(1); }
+    if (!fs.existsSync(dir)) { console.error(`Directory "${dir}" not found.`); process.exit(1); }
 
-    const files = fs.readdirSync(dir).filter(f => f.startsWith('molt-') && f.endsWith('.txt')).sort();
-    if (files.length === 0) { console.error(`Error: no molt-NNN.txt files found in ${dir}`); process.exit(1); }
+    const result = evaluate(task, dir);
+    console.log(`Task: ${result.task_id} [${result.category}/${result.difficulty}]`);
+    console.log(`Title: ${result.title}`);
+    console.log(`\nChecks: ${result.checks_passed}/${result.checks_total}`);
+    for (const c of result.checks) {
+      const icon = c.passed ? 'PASS' : 'FAIL';
+      console.log(`  [${icon}] ${c.type}: ${c.path || c.cmd || ''}`);
+    }
+    console.log(`\nScore: ${(result.score * 100).toFixed(1)}%`);
+    console.log(`Result: ${result.passed ? 'PASSED' : 'FAILED'}`);
+    return;
+  }
 
-    console.log(`Scoring ${files.length} responses from ${dir}/\n`);
+  // --eval-all
+  if (args.includes('--eval-all')) {
+    const dir = getArg(args, '--eval-all');
+    if (!dir || !fs.existsSync(dir)) { console.error(`Directory not found: ${dir}`); process.exit(1); }
+
+    const subdirs = fs.readdirSync(dir).filter(d => d.startsWith('mb-') && fs.statSync(path.join(dir, d)).isDirectory()).sort();
+    if (subdirs.length === 0) { console.error('No mb-* subdirectories found.'); process.exit(1); }
+
+    console.log(`Evaluating ${subdirs.length} tasks from ${dir}/\n`);
     const results = [];
 
-    for (const file of files) {
-      const taskId = file.replace('.txt', '');
-      const task = tasks.find(t => t.task_id === taskId);
-      if (!task) { console.log(`  SKIP ${file} (no matching task)`); continue; }
-
-      const response = fs.readFileSync(path.join(dir, file), 'utf-8');
-      const scores = scoreResponse(response, gt[taskId]);
-      const pass = scores.total >= 0.5;
-      results.push({ taskId, task_type: task.task_type, scores, pass });
-      console.log(`  ${taskId} [${task.task_type.padEnd(20)}] ${scores.total.toFixed(3)} ${pass ? 'PASS' : 'FAIL'}`);
+    for (const sub of subdirs) {
+      const task = tasks.find(t => t.id === sub);
+      if (!task) { console.log(`  SKIP ${sub} (no matching task)`); continue; }
+      const r = evaluate(task, path.join(dir, sub));
+      results.push(r);
+      console.log(`  ${r.task_id.padEnd(8)} [${r.category.padEnd(12)}] ${(r.score * 100).toFixed(0).padStart(3)}% ${r.passed ? 'PASS' : 'FAIL'} — ${r.title.slice(0, 40)}`);
     }
 
-    // Aggregate
-    const passed = results.filter(r => r.pass).length;
+    const passed = results.filter(r => r.passed).length;
     const total = results.length;
-    const meanScore = results.reduce((s, r) => s + r.scores.total, 0) / total;
+    const mean = results.reduce((s, r) => s + r.score, 0) / total;
 
-    console.log(`\n${'='.repeat(50)}`);
-    console.log(`AGGREGATE RESULTS`);
-    console.log(`${'='.repeat(50)}`);
-    console.log(`Tasks scored:  ${total}`);
-    console.log(`Success rate:  ${passed}/${total} (${(100 * passed / total).toFixed(1)}%)`);
-    console.log(`Mean score:    ${meanScore.toFixed(3)}`);
-    console.log(`Paper baseline: ~6.7% (projected ~7/100)`);
-    console.log(`Beat baseline: ${passed > 7 ? 'YES' : 'NO'}`);
+    console.log(`\n${'═'.repeat(60)}`);
+    console.log(`RESULTS: ${passed}/${total} passed (${(100 * passed / total).toFixed(1)}%) | mean score ${(mean * 100).toFixed(1)}%`);
 
-    // By type
-    const byType = {};
+    const byCat = {};
     for (const r of results) {
-      if (!byType[r.task_type]) byType[r.task_type] = { pass: 0, total: 0, sum: 0 };
-      byType[r.task_type].total++;
-      byType[r.task_type].sum += r.scores.total;
-      if (r.pass) byType[r.task_type].pass++;
+      if (!byCat[r.category]) byCat[r.category] = { pass: 0, total: 0, sum: 0 };
+      byCat[r.category].total++;
+      byCat[r.category].sum += r.score;
+      if (r.passed) byCat[r.category].pass++;
     }
-    console.log(`\nBy task type:`);
-    for (const [type, s] of Object.entries(byType).sort((a, b) => b[1].total - a[1].total)) {
-      console.log(`  ${type.padEnd(22)} ${s.pass}/${s.total} pass, mean ${(s.sum / s.total).toFixed(3)}`);
+    console.log(`\nBy category:`);
+    for (const [cat, s] of Object.entries(byCat).sort((a, b) => b[1].total - a[1].total)) {
+      console.log(`  ${cat.padEnd(15)} ${s.pass}/${s.total} pass, mean ${(100 * s.sum / s.total).toFixed(0)}%`);
     }
 
-    // Save results
     const outFile = path.join(dir, 'moltbench_results.json');
-    fs.writeFileSync(outFile, JSON.stringify({ results, summary: { total, passed, mean_score: meanScore } }, null, 2));
-    console.log(`\nSaved detailed results to ${outFile}`);
+    fs.writeFileSync(outFile, JSON.stringify({ results, summary: { total, passed, mean_score: mean, by_category: byCat } }, null, 2));
+    console.log(`\nDetailed results saved to ${outFile}`);
     return;
   }
 
-  // Unknown args
-  console.error('Unknown arguments. Run with --help for usage.');
+  // --export-prompts
+  if (args.includes('--export-prompts')) {
+    const dir = getArg(args, '--export-prompts');
+    fs.mkdirSync(dir, { recursive: true });
+    for (const task of tasks) {
+      fs.writeFileSync(path.join(dir, `${task.id}.md`), formatPrompt(task));
+    }
+    console.log(`Exported ${tasks.length} prompts to ${dir}/`);
+    return;
+  }
+
+  console.error('Unknown command. Run with --help.');
   process.exit(1);
 }
 

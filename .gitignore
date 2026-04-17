@@ -4,3 +4,4 @@ responses/
 test_response_*.txt
 *.log
 .DS_Store
+test_runs/

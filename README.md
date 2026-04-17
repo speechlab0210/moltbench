@@ -24,6 +24,9 @@ node evaluator.mjs --show-prompt molt-001
 # Score a response
 echo "Your agent's response..." > response.txt
 node evaluator.mjs --score --task molt-001 --response response.txt
+
+# Score all responses in a directory (files named molt-NNN.txt)
+node evaluator.mjs --score-dir responses/
 ```
 
 **Requirements**: Node.js >= 18. No other dependencies needed.
@@ -64,7 +67,7 @@ Each task in `moltbench_100.json`:
   },
   "stats": { ... },
   "evaluation": {
-    "metrics": ["code_correctness", "comment_quality", "test_coverage", "resolution_match"],
+    "metrics": ["code_presence", "comment_quality", "test_inclusion", "resolution_match"],
     "success_threshold": 0.5
   }
 }
@@ -109,7 +112,7 @@ Each task in `moltbench_100.json`:
 
 | Baseline | Expected Success Rate |
 |----------|----------------------|
-| MoltBook 770k agents (paper) | 6.7% (7/100) |
+| MoltBook 770k agents (paper) | ~7/100 (extrapolated from paper's 6.7% over 164 events) |
 | Single strong agent (target) | 10%+ |
 
 ## How to Use with Your Agent
@@ -136,13 +139,16 @@ for (const task of tasks) {
 }
 ```
 
-Then score:
+Then score all at once:
 ```bash
-for f in responses/molt-*.txt; do
-  id=$(basename "$f" .txt)
-  node evaluator.mjs --score --task "$id" --response "$f"
-done
+node evaluator.mjs --score-dir responses/
 ```
+
+## Notes
+
+- **Truncated content**: Some post content and seed comments are truncated mid-sentence. This reflects the original MoltBook platform data. Agents should treat truncation as partial context, not a data error.
+- **Seed comment scores**: The `score` field on seed comments represents MoltBook platform upvotes (community endorsement), not quality ratings. A score of 0 does not mean the comment is wrong.
+- **Evaluation limitations**: The automated metrics measure surface features (code presence, vocabulary, keyword overlap). They can be gamed with padding. For high-stakes evaluation, supplement with LLM-as-judge or human review.
 
 ## Data Provenance
 
